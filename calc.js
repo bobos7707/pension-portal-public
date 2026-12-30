@@ -263,7 +263,7 @@ export const noSwing = plan => { const { 스윙 = 0, ...w } = plan; for (const a
 // ── 조합 찾기 ──
 export const SPLIT = "2024-12-24";      // 이날까지의 자료로만 고른다. 그 뒤는 고른 조합을 확인하는 데만 쓴다
 
-/** 위험자산 70% 이하인 5% 단위 고정 비중 전부의 연수익과 최대 하락(SPLIT까지, 달 말 기준). 분기마다 되돌리고 비용은 simulate와 같다 */
+/** 5% 단위 고정 비중 전부의 연수익과 최대 하락(SPLIT까지, 달 말 기준). 분기마다 되돌리고 비용은 simulate와 같다 */
 export function grid(P) {
   const end = before(P.days, SPLIT), s = P.months.findLast(i => P.days[i] <= START), at = [...P.months.filter(i => i > s && i < end), end], N = at.length, G = new Float64Array(N * 6), turn = new Uint8Array(N), g = [1, 1, 1, 1, 1, 1];
   for (let i = 0, t = s + 1; i < N; i++) {
@@ -272,7 +272,7 @@ export function grid(P) {
     if (at[i] < end && +P.days[at[i]].slice(5, 7) % 3 === 0) { turn[i] = 1; g.fill(1); }
   }
   const W = [], gain = [], drop = [], years = (new Date(P.days[end]) - new Date(P.days[s])) / YEAR;
-  for (let r = 0; r <= 14; r++) for (let a = 0; a <= r; a++) for (let b = 0; a + b <= r; b++) for (let c = 0; a + b + c <= r; c++) for (let e = 0; e <= 20 - r; e++) {
+  for (let r = 0; r <= 20; r++) for (let a = 0; a <= r; a++) for (let b = 0; a + b <= r; b++) for (let c = 0; a + b + c <= r; c++) for (let e = 0; e <= 20 - r; e++) {
     const w0 = a / 20, w1 = b / 20, w2 = c / 20, w3 = (r - a - b - c) / 20, w4 = e / 20, w5 = (20 - r - e) / 20; let v = 1, top = 1, low = 1;
     for (let i = 0, j = 0; i < N; i++, j += 6) {
       const p0 = w0 * G[j], p1 = w1 * G[j + 1], p2 = w2 * G[j + 2], p3 = w3 * G[j + 3], p4 = w4 * G[j + 4], p5 = w5 * G[j + 5], d = p0 + p1 + p2 + p3 + p4 + p5, x = v * d;
@@ -299,7 +299,7 @@ export function find(P, G, o) {
 }
 
 /** 맞는 것이 없을 때, 하나만 풀어도 나오는 조건들 */
-export const loosen = (P, G, o) => Object.entries({ drop: { drop: -35 }, risk: { risk: 70 }, max: { max: 100 }, ban: { ban: [] }, must: { must: [] } }).filter(([k, v]) => JSON.stringify(o[k]) !== JSON.stringify(v[k]) && find(P, G, { ...o, ...v }).length).map(([k]) => k);
+export const loosen = (P, G, o, most = 70) => Object.entries({ drop: { drop: -35 }, risk: { risk: most }, max: { max: 100 }, ban: { ban: [] }, must: { must: [] } }).filter(([k, v]) => JSON.stringify(o[k]) !== JSON.stringify(v[k]) && find(P, G, { ...o, ...v }).length).map(([k]) => k);
 
 /** a와 b의 연수익 차이와, 12개월 묶음을 다시 뽑은 90% 범위. 씨앗을 고정해 같은 조합은 늘 같은 값이 나온다 */
 export function gap(a, b, times = 4000) {
@@ -332,7 +332,7 @@ export const won = x => {
   return s + (a ? `${a}억${b ? ` ${b.toLocaleString("ko-KR")}만` : ""}원` : v ? `${b.toLocaleString("ko-KR")}만원` : `${Math.round(Math.abs(x)).toLocaleString("ko-KR")}원`);
 };
 // ── 기기끼리 맞추기 ── 가진 종목과 설계는 PC의 파일 하나에 둔다. seen은 그 파일과 마지막으로 맞췄을 때의 값(글자)
-export const SHARED = { pick: "", choose: {}, custom: [], have: [], cash: {}, star: [], comp: [], done: {}, base: 1e8, manual: false, sample: false };
+export const SHARED = { pick: "", choose: {}, custom: [], have: [], cash: {}, star: [], comp: [], done: {}, base: 1e8, manual: false, sample: false, limit: 70 };
 const text = JSON.stringify, NAMES = Object.keys(SHARED), BOX = "saved/", none = k => k in SHARED ? SHARED[k] : null, was = (seen, k) => seen[k] ?? text(none(k));
 // 저장한 조합은 하나하나를 "saved/이름표"라는 항목으로 따로 다룬다. 두 기기에서 따로 저장해도 서로 지우지 않는다. 지운 것은 null
 const read = (S, k) => (k in SHARED ? S[k] : S.saved?.[k.slice(BOX.length)]) ?? none(k), names = (S, ...L) => [...new Set([...NAMES, ...Object.keys(S.saved || {}).map(k => BOX + k), ...L.flatMap(Object.keys).filter(k => k.startsWith(BOX))])];

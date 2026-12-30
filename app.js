@@ -101,10 +101,13 @@ function hero(total, have, change, name, T) {
   return [el("section", { class: `hero ${HEAT[way[0]]}${first ? " first" : ""}` }, innerWidth <= 700 ? null : box, el("div", { class: "in" }, text), innerWidth <= 700 ? box : null),
     el("div", { class: "under" }, el("div", { class: "in" }, el("small", {}, `2000년 이후 ${(n / 12).toFixed(n % 12 ? 1 : 0)}년 구간 ${f.windows}개에 같은 일정을 대 본 범위입니다. 좋은 경우와 나쁜 경우는 100번 중 5번꼴이고, 겹치지 않는 구간은 ${f.apart}개뿐이라 앞날을 보장하지 않습니다. `, el("a", { href: "#/proof" }, "근거 보기"))))];
 }
+/** 고른 위험자산 한도(%). 100으로 풀어도 퇴직연금 계좌의 한도 70%는 그대로라 넘으면 알린다 */
+const cap = () => S.limit === 100 ? 100 : 70;
+const limitNote = (risky, more) => risky > C.LIMIT + .0005 && el("p", { class: "note" + (cap() === 70 ? " bad" : ""), style: { marginBottom: "16px" } }, `위험자산이 ${Math.round(risky * 100)}%입니다. ` + (cap() === 70 ? `DC 계좌는 70%까지만 살 수 있으니 ${Math.ceil((risky - C.LIMIT) * 100 - 1e-6)}% 이상을 안전자산으로 옮기세요. ` : "한도를 100%로 풀어 둔 계산입니다. 일반 계좌에서는 살 수 있지만, 퇴직연금(DC·IRP) 계좌에서는 70%를 넘는 주문이 거절됩니다. "), more);
 /** 한도가 추정인 안전자산이 섞였을 때의 경고. T의 w는 비율 */
 function unsureNote(T) {
   const u = C.unsure(T, E), most = C.riskOf.goal(T).risky + u, L = T.filter(t => C.unsure([t], E) > 0).map(t => E[t.code].이름), p = x => Math.round(x * 100) + "%";
-  return u > .0005 && el("p", { class: "note" + (most > C.LIMIT + .0005 ? " bad" : ""), style: { marginBottom: "16px" } }, `${L.join(", ")}(합계 ${p(u)})는 안전자산으로 계산했지만 한도가 추정입니다. 추정이 틀리면 위험자산이 ${p(most)}${most > C.LIMIT + .0005 ? "라 70% 한도에 걸려 주문이 거절될 수 있습니다" : "이고, 그래도 70% 안입니다"}. 주문 전에 삼성증권 앱에서 확인하세요.`);
+  return cap() === 70 && u > .0005 && el("p", { class: "note" + (most > C.LIMIT + .0005 ? " bad" : ""), style: { marginBottom: "16px" } }, `${L.join(", ")}(합계 ${p(u)})는 안전자산으로 계산했지만 한도가 추정입니다. 추정이 틀리면 위험자산이 ${p(most)}${most > C.LIMIT + .0005 ? "라 70% 한도에 걸려 주문이 거절될 수 있습니다" : "이고, 그래도 70% 안입니다"}. 주문 전에 삼성증권 앱에서 확인하세요.`);
 }
 /** 2000년부터 가장 크게 빠졌을 때. 맛은 근거 화면의 값, 그 밖은 여섯 자산의 과거로 계산한다. items = [{cls, w, fall}] */
 const deep = (items, plan) => plan ? Promise.resolve({ drop: D.proof.맛[plan].기간.전체[1] / 100 }) : assets().then(({ P }) => { const { w, guess } = C.sixths(items); return { ...C.deepest(P, w), guess }; });
@@ -135,9 +138,9 @@ function todo(B, T, O, total, have) {
   Promise.all([have ? deep(B.map(b => ({ ...b, w: b.won }))) : { drop: 0 }, deep(T, custom() ? "" : flavor())]).then(([a, b]) => { wait.replaceWith(meter("2000년부터 가장 크게 빠졌을 때", -a.drop, -b.drop, C.LOSS, fell)); warn.replaceChildren(...deepNote(b, total, true)); }, e => wait.lastChild.replaceWith(el("small", {}, e.message)));
   const top = Math.max(.3, ...O.rows.map(r => Math.max(r.have, r.goal) / total));
   return el("section", { class: "sec two" }, el("div", {}, el("div", { class: "head" }, el("div", {}, el("h2", {}, title), el("p", {}, have ? note : "가진 ETF를 넣으면 파는 것까지 함께 계산합니다."), el("p", { class: "note" }, "왜 바꾸나요: 분기가 끝날 때마다 미국500·나스닥100·코스피200·금 중 최근 3·6·12개월 평균 수익률이 좋은 두 자산을 골라 스윙 몫을 옮기고, 전체 비중을 목표대로 되돌립니다. 잘 나가는 자산에 올라타면서 위험자산 70% 한도를 지키기 위해서입니다. 주문은 자동으로 나가지 않으니, 날짜가 되면 증권사에서 직접 팔고 사야 합니다.")), have > 0 && g.state !== "wait" && left > 0 && el("span", { class: "pill" }, `${left}일 남음`)),
-    oldNote(), warn, thinNote(O.buys), unsureNote(T), goal.risky > C.LIMIT + .0005 && el("p", { class: "note bad", style: { marginBottom: "20px" } }, `이대로 하면 위험자산이 ${Math.round(goal.risky * 100)}%라 70% 한도에 걸려 사는 주문이 거절됩니다. `, el("a", { href: "#/plan" }, "비중 고치기")),
+    oldNote(), warn, thinNote(O.buys), unsureNote(T), limitNote(goal.risky, el("a", { href: "#/plan" }, "비중 고치기")),
     !O.sells.length && !O.buys.length ? el("p", { class: "note" }, "목표와 1% 안에서 맞습니다. 바꿀 것이 없습니다.") : [block(O.sells.some(o => o.code) ? "먼저 팔기" : "쓸 돈", O.sells), block(O.sells.length ? "그다음 사기" : "사기", O.buys, O.sells.some(o => o.code) && "판 돈은 2영업일 뒤에 들어옵니다."), el("div", { class: "btns gap" }, btn("주문표 복사", copy)), T.trimmed && el("p", { class: "gap" }, el("small", {}, "70% 한도에 걸려 주문이 막히지 않도록 위험자산은 69%까지만 채우고 1%는 단기채로 돌렸습니다."))]),
-    el("div", {}, meter("위험자산", now.risky, goal.risky, C.LIMIT, x => Math.round(x * 100) + "%"), meter("주식과 금이 모두 반토막 나면", now.half, goal.half, C.LOSS, x => "-" + Math.round(x * 100) + "%"), wait,
+    el("div", {}, meter("위험자산", now.risky, goal.risky, cap() / 100, x => Math.round(x * 100) + "%"), meter("주식과 금이 모두 반토막 나면", now.half, goal.half, C.LOSS, x => "-" + Math.round(x * 100) + "%"), wait,
       el("div", { class: "bars" }, el("h3", {}, have ? "지금 비중과 목표" : "목표 비중"), el("small", {}, have ? "막대는 지금, 세로선은 목표입니다." : ""), O.rows.sort((a, b) => b.goal - a.goal || b.have - a.have).map(r => el("div", { class: "bar-row" }, el("span", {}, r.name), el("div", { class: "track" }, el("i", { style: { width: (have ? r.have : r.goal) / total / top * 100 + "%", background: COLOR[r.cls] } }), have > 0 && el("u", { style: { left: `calc(${r.goal / total / top * 100}% - 1px)` } })), el("span", {}, have > 0 ? `${Math.round(r.have / total * 100)}% → ` : "", el("b", {}, Math.round(r.goal / total * 100) + "%")))))));
 }
 function holdings(B, have) {
@@ -175,12 +178,12 @@ function amountBox(after = () => {}) {
 }
 /** 총금액을 비중대로 나눈 결과와 계산 근거 */
 function splitBox(T) {
-  const total = Math.round(amount()), R = C.split(T, total, price), w = t => +(t.w * 100).toFixed(2) + "%", won = x => num(x) + "원", over = R.risky > C.LIMIT + .0005, line = (...k) => el("small", { style: { display: "block" } }, ...k);
+  const total = Math.round(amount()), R = C.split(T, total, price), w = t => +(t.w * 100).toFixed(2) + "%", won = x => num(x) + "원", line = (...k) => el("small", { style: { display: "block" } }, ...k);
   return el("section", { class: "sec" }, el("h2", {}, "총금액을 비중대로 나누면"), el("div", { class: "gap" }, amountBox()), el("div", { class: "gap" }, R.rows.map(r => el("div", { class: "slot", style: { gridTemplateColumns: "12px minmax(0,1fr) auto" } }, el("i", { style: { background: COLOR[r.cls] } }),
     el("div", { class: "name" }, r.code ? el("a", { href: "#/etf/" + r.code }, E[r.code].이름) : el("b", {}, r.name), line(`${won(total)} × ${w(r)} = ${won(r.goal)}`), r.code && line(r.price > 0 ? `${won(r.goal)} ÷ ${won(r.price)} = ${(Math.floor(r.goal / r.price * 100) / 100).toLocaleString("ko-KR", { maximumFractionDigits: 2 })} → ${num(r.qty)}주` : "가격을 몰라 주수를 계산하지 못했습니다")),
     el("div", { style: { textAlign: "right", whiteSpace: "nowrap" } }, el("b", {}, r.code ? num(r.qty) + "주" : "현금"), line(won(r.code ? r.won : r.goal)))))),
-    el("p", { class: "note" }, "위험자산은 DC 계좌에서 70%까지만 살 수 있습니다. 모두 반토막 나면은 주식과 금이 한꺼번에 절반이 되는 최악을 가정한 손실입니다. 비용은 매년 빠져나가는 몫이라 낮을수록 좋습니다."), el("div", { class: "facts" }, [["사는 금액 합계", won(R.spent)], ["남는 현금", won(R.cash)], ["위험자산", `${C.pct(R.risky * 100).replace("+", "")} (한도 70%)`], ["총금액", won(total)]].map(([a, b]) => el("div", {}, el("small", {}, a), el("b", { style: { fontSize: "18px" } }, b)))),
-    over && el("p", { class: "note bad gap" }, "위험자산이 70%를 넘습니다. DC 계좌에서는 이대로 살 수 없으니 비중을 먼저 줄이세요."),
+    el("p", { class: "note" }, "위험자산은 DC 계좌에서 70%까지만 살 수 있습니다. 모두 반토막 나면은 주식과 금이 한꺼번에 절반이 되는 최악을 가정한 손실입니다. 비용은 매년 빠져나가는 몫이라 낮을수록 좋습니다."), el("div", { class: "facts" }, [["사는 금액 합계", won(R.spent)], ["남는 현금", won(R.cash)], ["위험자산", `${C.pct(R.risky * 100).replace("+", "")} (한도 ${cap()}%)`], ["총금액", won(total)]].map(([a, b]) => el("div", {}, el("small", {}, a), el("b", { style: { fontSize: "18px" } }, b)))),
+    el("div", { class: "gap" }, limitNote(R.risky)),
     el("div", { class: "note gap" }, el("h3", {}, "계산 근거"), el("ul", {}, ["목표 금액 = 총금액 × 비중. 비중 합계가 100%를 넘으면 100%가 되게 줄이고, 모자라면 남은 몫을 현금으로 둡니다.", "주수 = 목표 금액 ÷ 가격. 한 주보다 작은 몫은 살 수 없어 버리고, 버린 돈은 남는 현금에 더합니다. 오른쪽 금액은 주수 × 가격입니다.",
       T.trimmed ? `위험자산이 한도 70%에 딱 걸리면 가격이 조금만 움직여도 주문이 막힐 수 있어, 위험자산을 ${Math.round(C.ROOM * 100)}%로 줄이고 그만큼 안전자산을 늘린 비중입니다.` : "",
       `가격은 ${liveAt ? new Date(liveAt * 1000).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }) + "에 받은 값" : "저장해 둔 마지막 값"}입니다. 주문할 때 가격이 다르면 주수도 달라집니다. 매매 수수료는 넣지 않았습니다.`, held() ? "처음부터 새로 살 때의 주수입니다. 이미 가진 ETF를 빼고 사고팔 주수는 내 연금 화면에 있습니다." : ""].filter(Boolean).map(x => el("li", {}, x)))));
@@ -196,6 +199,8 @@ function planPage() {
   return el("div", { class: "in page" }, el("h1", {}, "포트 설계"), el("p", { class: "lead" }, "비중을 고르고, 그 비중을 어떤 ETF로 채울지 정합니다. 고른 대로 내 연금의 주문이 바뀝니다."),
     el("div", { class: "flavors", role: "radiogroup", "aria-label": "비중 고르기" }, card("", "일정대로", `지금은 ${D.signal.plan}. ${D.signal.steps.filter(s => s[0] > D.signal.quarter).map(s => `${s[0].slice(0, 4)}년 말 ${s[1]}`).join(", ") || "낮추는 일정을 모두 마쳤습니다"}`, "c-all", [["위험자산", risky(D.signal.plan) + "%"]]), flav("순한맛", "덜 흔들리게"), flav("중간맛", "가운데"), flav("매운맛", "한도까지"), card("직접", "직접 설계", "ETF와 비중을 마음대로", "c-own", S.custom.length ? [["담은 ETF", S.custom.length + "개"]] : null)),
     el("p", { class: "gap" }, el("small", {}, `연수익과 최대 하락은 2000년부터 ${D.proof.기준일}까지 스윙 규칙대로 했을 때의 과거 값입니다.`)),
+    el("div", { class: "sets" }, el("div", { class: "set", style: { gridColumn: "1/-1" } }, el("small", {}, "위험자산 한도"), el("div", { class: "btns", role: "group", "aria-label": "위험자산 한도" }, [[70, "70% (퇴직연금)"], [100, "100% (제한 없음)"]].map(([v, t]) => btn(t, () => { S.limit = v; save(); render(); }, "small", { "aria-pressed": String(cap() === v) }))))),
+    el("p", {}, el("small", {}, "직접 설계와 실험실, 조합 찾기에 적용됩니다. 일정대로와 세 가지 맛은 정해 둔 규칙(30·50·70%)이라 바뀌지 않습니다.")),
     el("section", { class: "sec two" }, custom() ? editor() : slots(T), summary(T)), splitBox(T));
 }
 function slots(T) {
@@ -227,7 +232,7 @@ function summary(T, own = custom()) {
     table.replaceChildren(periods([["이 포트", s]]), el("p", {}, el("small", {}, `지금 비중을 분기마다 되돌리며 들고 있었다면. ${E[late].이름} 자료가 시작되는 ${s.from}부터 계산했습니다. ${joined.map(([a, b]) => `${E[a].이름}의 상장 전은 ${E[b].이름}`).join(", ")}${joined.length ? "의 흐름으로 이었습니다." : ""}`)));
   }).catch(e => box.replaceChildren(el("p", { class: "dim" }, e.message)));
   return el("aside", { class: "sum" }, el("h2", {}, "이 포트의 성격"), el("div", { class: "stack", "aria-hidden": "true" }, T.map(t => el("i", { style: { flex: t.w, background: COLOR[t.cls] }, title: `${t.name} ${Math.round(t.w * 100)}%` }))),
-    warn, thinNote(T.map(t => ({ code: t.code, won: t.w * total }))), unsureNote(T), r.risky > C.LIMIT + .0005 && el("p", { class: "note bad", style: { marginBottom: "16px" } }, `위험자산이 ${Math.round(r.risky * 100)}%입니다. DC 계좌는 70%까지만 살 수 있으니 ${Math.ceil((r.risky - C.LIMIT) * 100)}% 이상을 안전자산으로 옮기세요.`),
+    warn, thinNote(T.map(t => ({ code: t.code, won: t.w * total }))), unsureNote(T), limitNote(r.risky),
     el("div", { class: "facts" }, el("div", {}, el("small", {}, "위험자산"), el("b", {}, Math.round(r.risky * 100) + "%")), el("div", {}, el("small", {}, "모두 반토막 나면"), el("b", {}, `-${Math.round(r.half * 100)}%`)), el("div", {}, el("small", {}, "비용(실부담)"), el("b", {}, cost.toFixed(2) + "%")), el("div", {}, el("small", {}, "한 해 비용"), el("b", {}, C.won(total * cost / 100))), el("div", {}, el("small", {}, "2000년부터 최대 하락"), low), el("div", {}, el("small", {}, "그때의 손실"), lost)), el("div", { class: "gap" }, box), table);
 }
 /** 기간별 성적표. rows = [[이름, stats]] */
@@ -316,12 +321,12 @@ const KIND = {      // [이름, 하는 일, 약점, 처음 값, 더 고를 수 �
 const labTabs = at => el("div", { class: "btns gap" }, [["전략 바꿔 보기", ""], ["조합 찾기: 개별 ETF까지", "/find"], ["지수로만", "/index"], [`저장한 조합 ${Object.keys(S.saved).length || ""}`, "/saved"]].map(([t, h]) => btn(t, () => { location.hash = "#/lab" + h; }, "", { "aria-pressed": String(h === at) })));
 function lab() {
   if (route()[1] === "find") return poolPage(); if (route()[1] === "index") return finder(); if (route()[1] === "saved") return savedPage();
-  const start = t => ({ type: t, ...KIND[t][3], risk: S.lab?.risk ?? 70, from: S.lab?.from ?? 2001 }), ok = L => L && KIND[L.type] && EVERY[L.every] && L.risk >= 10 && L.risk <= 70 && (!KIND[L.type][4].includes("look") || LOOK[L.look]) && (!KIND[L.type][4].includes("n") || [1, 2, 3].includes(L.n));
+  const start = t => ({ type: t, ...KIND[t][3], risk: Math.min(cap(), S.lab?.risk ?? 70), from: S.lab?.from ?? 2001 }), ok = L => L && KIND[L.type] && EVERY[L.every] && L.risk >= 10 && L.risk <= cap() && (!KIND[L.type][4].includes("look") || LOOK[L.look]) && (!KIND[L.type][4].includes("n") || [1, 2, 3].includes(L.n));
   if (!ok(S.lab)) { S.lab = null; S.lab = start("momentum"); } if (!Array.isArray(S.tried)) S.tried = [];
   const plot = el("div", { class: "chart" }, el("p", { class: "dim" }, "과거 자료를 불러오는 중입니다")), verdict = el("div", { class: "note", "aria-live": "polite" }), table = el("div"), about = el("p", { class: "gap" }), sets = el("div"), legend = el("div", { class: "legend" }), until = el("small"), quick = el("p", { class: "note quick" });
   const change = o => { S.lab = o.type ? start(o.type) : { ...S.lab, ...o }; controls(); draw(); };
   const row = (name, key, list) => el("div", { class: "set" }, el("small", {}, name), el("div", { class: "btns", role: "group", "aria-label": name }, list.map(([t, v]) => btn(t, e => { const i = [...sets.querySelectorAll("button")].indexOf(e.currentTarget); change({ [key]: v }); sets.querySelectorAll("button")[i]?.focus({ preventScroll: true }); }, "small", { "aria-pressed": String((S.lab[key] ?? "") === v) }))));
-  const share = el("b", {}), slide = el("input", { type: "range", min: 10, max: 70, step: 5, "aria-label": "위험자산 몫(%)", oninput: e => { S.lab.risk = +e.target.value; share.textContent = S.lab.risk + "%"; draw(); } });
+  const share = el("b", {}), slide = el("input", { type: "range", min: 10, max: cap(), step: 5, "aria-label": "위험자산 몫(%)", oninput: e => { S.lab.risk = +e.target.value; share.textContent = S.lab.risk + "%"; draw(); } });
   function controls() {
     const L = S.lab, has = k => KIND[L.type][4].includes(k); slide.value = L.risk; share.textContent = L.risk + "%";
     sets.replaceChildren(...[row("전략", "type", Object.entries(KIND).map(([k, v]) => [v[0], k])), has("n") && row("고르는 개수", "n", [1, 2, 3].map(n => [n + "개", n])), has("look") && row("보는 기간", "look", Object.keys(LOOK).map(k => [k === "평균" ? "3·6·12개월 평균" : k, k])), row(["fixed"].includes(L.type) ? "비중을 되돌리는 주기" : "교체 주기", "every", Object.keys(EVERY).map(k => [k, k])), has("dodge") && row("단기채보다 못하면 단기채로 피하기", "dodge", [["끄기", false], ["켜기", true]]), row("계산 기간", "from", [["전체(2001~)", 2001], ["2010부터", 2010], ["2015부터", 2015], ["2020부터", 2020], ["최근 5년", 2021], ["최근 3년", 2023]])].filter(Boolean));
@@ -377,7 +382,7 @@ function savedPage() {
 function take(rows) { const old = [S.custom, S.pick]; S.custom = rows; S.pick = "직접"; save(); location.hash = "#/plan"; toast("직접 설계로 가져왔습니다. 주문도 이 비중으로 바뀝니다", () => { [S.custom, S.pick] = old; }); }
 let gridCache = null;
 function finder() {
-  const base = { drop: -20, risk: 70, max: 40, must: [], ban: [] }, DROP = [-10, -15, -20, -25, -35], RISK = [10, 20, 30, 40, 50, 60, 70], MAX = [20, 30, 40, 50, 100], names = L => Array.isArray(L) && L.every(a => C.ASSETS.includes(a)), f = S.find;
+  const base = { drop: -20, risk: 70, max: 40, must: [], ban: [] }, DROP = [-10, -15, -20, -25, -35], RISK = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].filter(x => x <= cap()), MAX = [20, 30, 40, 50, 100], names = L => Array.isArray(L) && L.every(a => C.ASSETS.includes(a)), f = S.find;
   if (!(f && DROP.includes(f.drop) && RISK.includes(f.risk) && MAX.includes(f.max) && names(f.must) && names(f.ban))) S.find = base;
   const out = el("div", { "aria-live": "polite" }, el("p", { class: "dim" }, "과거 자료를 불러오는 중입니다")), marks = [];
   let P, now, draw = () => {};
@@ -386,7 +391,7 @@ function finder() {
   const one = (name, key, L, show) => group(name, L.map(v => [show(v), () => S.find[key] === v, () => ({ [key]: v })])), many = (name, key, other) => group(name, C.ASSETS.map(a => [a, () => S.find[key].includes(a), () => S.find[key].includes(a) ? { [key]: S.find[key].filter(x => x !== a) } : { [key]: [...S.find[key], a], [other]: S.find[other].filter(x => x !== a) }]));
   const show = () => {
     const G = gridCache ||= C.grid(P), L = C.find(P, G, S.find), total = amount(), pick = C.choice(S, D, E, price), n = monthsLeft(), end = D.pension.slice(0, 4), p = x => C.pct(x * 100).replace("%", "%p");
-    if (!L.length) { const free = C.loosen(P, G, S.find); out.replaceChildren(el("div", { class: "note" }, el("h3", {}, "조건에 맞는 조합이 없습니다"), el("p", {}, free.length ? "다음 가운데 하나만 풀어도 나옵니다." : "한 가지만 풀어서는 나오지 않습니다. 최대 하락과 한 자산 최대 비중을 함께 풀어 보세요."), el("ul", {}, free.map(k => el("li", {}, FREE[k]))))); return; }
+    if (!L.length) { const free = C.loosen(P, G, S.find, cap()); out.replaceChildren(el("div", { class: "note" }, el("h3", {}, "조건에 맞는 조합이 없습니다"), el("p", {}, free.length ? "다음 가운데 하나만 풀어도 나옵니다." : "한 가지만 풀어서는 나오지 않습니다. 최대 하락과 한 자산 최대 비중을 함께 풀어 보세요."), el("ul", {}, free.map(k => el("li", {}, FREE[k]))))); return; }
     const cell = s => el("td", {}, el("b", {}, move(s.gain * 100)), el("small", {}, "하락 " + mdd(s.drop))), spans = x => { const s = C.stats(x.days, x.value); return [C.span(x, C.START, C.SPLIT), s.y2, s.y1, s.all]; }, mine = spans(now);
     out.replaceChildren(el("div", { class: "cards" }, L.map(r => {
       const s = spans(r.path), g = C.gap(r.path, now), fan = C.fan({ x: C.monthly(r.path) }, Array(n).fill("x")), last = fan.bands.at(-1), W = C.ASSETS.filter(a => r.plan[a]), worse = Math.min(s[1].drop, s[2].drop) < S.find.drop / 100, same = L.find(x => x !== r && JSON.stringify(x.plan) === JSON.stringify(r.plan));
@@ -429,7 +434,7 @@ const engine = tell => engineWait ||= (async () => {
 
 const DECK = { gain: ["수익 먼저", d => `하락 ${d} 안에서 기대 수익이 큰 쪽`], even: ["균형", d => `매운맛과 순한맛의 중간쯤인 하락 ${d} 안에서`], calm: ["하락 작게", d => `순한맛만큼인 하락 ${d} 안에서`] };
 function poolPage() {
-  const PICK = { drop: [-10, -15, -20, -25, -35], risk: [10, 20, 30, 40, 50, 60, 70], n: [4, 5, 6, 7, 8], max: [10, 15, 20, 30], age: [3, 5, 10], size: [100, 500, 1000, 5000] }, base = { off: [], month: false, age: 5, size: 500, n: 6, max: 20, risk: 70, drop: -20, strat: "none" }, s0 = S.pool;
+  const PICK = { drop: [-10, -15, -20, -25, -35], risk: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].filter(x => x <= cap()), n: [4, 5, 6, 7, 8], max: [10, 15, 20, 30], age: [3, 5, 10], size: [100, 500, 1000, 5000] }, base = { off: [], month: false, age: 5, size: 500, n: 6, max: 20, risk: 70, drop: -20, strat: "none" }, s0 = S.pool;
   if (!(s0 && Object.entries(PICK).every(([k, L]) => L.includes(s0[k])) && typeof s0.month === "boolean" && ["none", "momentum", "inverse", "lowvol", "breakout", "average", "seasonal", "calm"].includes(s0.strat || "none") && Array.isArray(s0.off) && s0.off.every(k => KINDS.includes(k)))) S.pool = base;
   const note = t => el("p", { class: "dim" }, t), out = el("div", {}, note("ETF 흐름을 불러오는 중입니다")), count = el("p", { "aria-live": "polite" }), proofBox = el("div", { class: "gap" }), adds = el("div", {}, note("위의 계산이 끝나면 보여 줍니다")), marks = [], p = x => C.pct(x * 100).replace("%", "%p"); let X = null, turn = 0, trusting = 0;
   const stratBoxes = [];
