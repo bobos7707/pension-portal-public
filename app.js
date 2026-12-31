@@ -527,7 +527,20 @@ function foot() {
   $("#foot").replaceChildren(el("div", { class: "in", style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "16px" } }, el("div", { style: { flex: "1", display: "grid", gap: "6px" } }, el("p", { id: "stamp" }), el("p", {}, "© 보보의 영역전개 ", el("a", { href: "https://t.me/bobo3000s", target: "_blank", rel: "noopener" }, "t.me/bobo3000s")), el("p", {}, "자료: FunETF, 각 운용사. 한도와 거래 가능 여부는 주문 전에 삼성증권 앱에서 확인하세요. 규칙대로 계산한 예시이며 투자 권유가 아닙니다. 판단과 책임은 본인에게 있습니다."), el("div", { class: "btns" }, btn("내 자료 내려받기", () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })), download: `나의연금_${D.today}.json` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }), btn("불러오기", () => file.click()), btn("모두 지우기", () => open("저장한 것을 모두 지울까요?", "이 브라우저에서 가진 ETF, 직접 설계, 관심, 비교 목록이 사라집니다. 저장한 조합은 남습니다. 필요하면 먼저 내려받으세요.", el("div", { class: "d-body btns" }, btn("모두 지우기", async () => { try { await whole({}); } catch (e) { return toast(e.message); } localStorage.removeItem(KEY); location.hash = "#/"; location.reload(); }, "main"), btn("그대로 두기", () => dialog.close()))))), file), el("a", { href: "https://t.me/bobo3000s", target: "_blank", rel: "noopener", style: { flex: "none" } }, el("img", { src: "./qr-bobo3000s.png", alt: "보보의 영역전개 텔레그램 QR (@BOBO3000S)", width: 64, style: { height: "auto", display: "block", background: "#f5f5f3", borderRadius: "10px", padding: "6px" } }))));
   stamp();
 }
-function stamp(fail) { const s = $("#stamp"); if (s) s.textContent = fail ? "지금 가격을 받지 못해 마지막 값을 보여 줍니다. 인터넷 연결을 확인하세요." : `가격 ${new Date(liveAt * 1000).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })} 기준으로 고정한 값입니다. 지금 가격은 증권사 앱에서 확인하세요.`; }
+// [카리나 2027-01-01] 하루 한 번 + 업데이트 버튼으로만 새로 받는다. 마지막 업데이트 시각을 헤더와 아래쪽에 함께 표시한다
+const when = () => new Date(liveAt * 1000).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+function stamp(fail) { const s = $("#stamp"), u = $("#updated"); if (u) u.textContent = liveAt ? `마지막 업데이트 ${when()}` : ""; if (s) s.textContent = fail ? "지금 가격을 받지 못해 마지막 값을 보여 줍니다. 인터넷 연결을 확인하세요." : `가격 ${when()} 기준으로 고정한 값입니다. 업데이트 버튼을 누르면 최신 자료를 다시 불러옵니다. 지금 가격은 증권사 앱에서 확인하세요.`; }
+let updating = false;
+async function refreshData(force) {
+  if (updating || !D) return; updating = true; const b = $("#update"), before = liveAt;
+  if (b) { b.disabled = true; b.textContent = "업데이트 중…"; }
+  try {
+    const j = await get("/api/live" + (force ? "?force=1" : "")); LIVE = j.price; liveAt = j.time;
+    await load(); cache.clear(); proofDay = ""; renewProof(); render(); stamp();
+    if (force) toast(liveAt > before ? `업데이트했습니다. 가격 ${when()} 기준` : `최신 자료를 다시 불러왔습니다. 가격 ${when()} 기준`);
+  } catch { stamp(true); if (force) toast("업데이트하지 못했습니다. 마지막 값을 보여 줍니다"); }
+  updating = false; if (b) { b.disabled = false; b.textContent = "↻ 업데이트"; }
+}
 async function load() { D = await get("/api/start"); setProof(newProof || D.proof); E = {}; for (const e of D.etf) { E[e.코드] = e; e.찾기 = [e.이름, e.지수, e.운용사, e.코드, e.담은것, e.이름.replace(/\s/g, "")].join(" ").toUpperCase(); } }
 let PROOF = {}, newProof = null, proofDay = "";
 /** 근거 숫자를 최근 가격까지 다시 낸다. 하루에 한 번이고, 받지 못하면 근거.json의 값을 그대로 쓴다 */
@@ -539,12 +552,13 @@ async function renewProof() {
     if (["", "plan", "proof"].includes(route()[0]) && !typing()) render();
   } catch { proofDay = ""; }
 }
-async function tick() {
-  if (document.hidden) return;
-  try { const j = await get("/api/live"); LIVE = j.price; liveAt = j.time; if (D && (j.table !== D.table || new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10) !== D.today)) { await load(); cache.clear(); renewProof(); } stamp(); } catch { return stamp(true); }
-  const at = document.activeElement; if (!D || dialog.open || at?.tagName === "TEXTAREA" || (at?.tagName === "INPUT" && at.type !== "checkbox")) return;
-  const [a, b] = route(); if (a === "etf" && b) { for (const n of document.querySelectorAll("[data-p]")) n.textContent = num(price(n.dataset.p)) + "원"; for (const n of document.querySelectorAll("[data-d]")) { n.textContent = "오늘 " + C.pct(today(n.dataset.d), 2); n.className = tone(today(n.dataset.d)); } } else if (a === "etf") explorer.draw?.(); else if (!a) render();
+// [카리나 2027-01-01] 1분 자동 갱신 제거. 날짜가 바뀐 뒤 처음 볼 때 하루 한 번만 새로 받는다(1분 간격은 날짜 확인만)
+function dailyTick() {
+  if (document.hidden || !D || dialog.open || typing()) return;
+  const dayKst = t => new Date(t + 9 * 36e5).toISOString().slice(0, 10);
+  if (!liveAt || dayKst(liveAt * 1000) !== dayKst(Date.now()) || D.today !== dayKst(Date.now())) refreshData(false);
 }
+$("#update").onclick = () => refreshData(true);      // [카리나 2027-01-01] 업데이트 버튼
 $("#find").append(icon("find"), el("span", {}, "ETF 검색"), el("kbd", {}, "/")); $("#find").onclick = () => D && openSearch(); $("#find").setAttribute("aria-label", "ETF 검색");
 addEventListener("keydown", e => { if (D && !dialog.open && !["INPUT", "TEXTAREA"].includes(e.target.tagName) && (e.key === "/" || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey)))) { e.preventDefault(); openSearch(); } });
 addEventListener("hashchange", () => { if (!D) return; if (dialog.open) dialog.close(); render(); scrollTo(0, 0); main.focus({ preventScroll: true }); });
@@ -554,5 +568,5 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) docum
 setInterval(() => { if (!document.hidden) sync(); }, 5000);
 let wide = innerWidth > 700; addEventListener("resize", () => { if (D && wide !== innerWidth > 700) { wide = !wide; render(); } });
 nav();
-try { await Promise.all([load(), get("/api/live").then(j => { LIVE = j.price; liveAt = j.time; }).catch(() => {})]); const ask = await meet(); render(); foot(); renewProof(); if (typeof ask === "function") ask(); if (!liveAt) stamp(true); setInterval(tick, 60000); document.addEventListener("visibilitychange", tick); }
+try { await Promise.all([load(), get("/api/live").then(j => { LIVE = j.price; liveAt = j.time; }).catch(() => {})]); const ask = await meet(); render(); foot(); renewProof(); if (typeof ask === "function") ask(); if (!liveAt) stamp(true); setInterval(dailyTick, 60000); document.addEventListener("visibilitychange", dailyTick); }      // [카리나 2027-01-01] 하루 한 번만
 catch (e) { main.replaceChildren(el("div", { class: "in page" }, el("h1", {}, "자료를 받지 못했습니다"), el("p", { class: "lead" }, "인터넷 연결을 확인하고 다시 눌러 주세요."), el("div", { class: "btns gap" }, btn("다시 받기", () => location.reload(), "main")))); console.error(e); }
