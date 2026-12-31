@@ -176,26 +176,31 @@ export function panel(file, tails = {}) {
   return { days, value, months };
 }
 
-/** m번째 달 말의 신호로 정한 비중. rule = {plan} 또는 {type, n, look, every, dodge, risk} */
+/** m번째 달 말의 신호로 정한 비중. rule = {plan} 또는 {type, n, look, every, dodge, risk}
+ * [카리나 2027-01-01] P.pick이 있으면(기준 포트 종목 패널) 그 종목들 가운데서 고른다. 없으면 기존 네 자산 그대로다. */
 function weigh(P, rule, m) { const { value: V, months: M } = P;
-  const at = (a, k = 0) => V[a][M[m - k]], score = ks => m < Math.max(...ks) ? null : ASSETS.map((_, a) => sum(ks, k => at(a, 0) / at(a, k) - 1) / ks.length), { type, risk: R } = rule, w = [0, 0, 0, 0, 0, 0];
-  const best = (n, share, ks, dodge) => { const s = score(ks); if (!s) { w[CASH] += share; return; } for (const a of [0, 1, 2, 3].sort((a, b) => s[b] - s[a]).slice(0, n)) w[dodge && s[a] < s[CASH] ? CASH : a] += share / n; };
+  const U = P.pick || [0, 1, 2, 3], B = P.bond ?? BOND, CS = P.cash ?? CASH, own = !!P.pick;
+  const at = (a, k = 0) => V[a][M[m - k]], score = ks => m < Math.max(...ks) ? null : V.map((_, a) => sum(ks, k => at(a, 0) / at(a, k) - 1) / ks.length), { type, risk: R } = rule, w = V.map(() => 0);
+  const safe = share => { if (P.safeWeights) P.safeWeights.forEach((x, a) => { w[a] += share * x; }); else w[B] += share; };
+  const best = (n, share, ks, dodge) => { const s = score(ks); if (!s) { w[CS] += share; return; } for (const a of [...U].sort((a, b) => s[b] - s[a]).slice(0, Math.min(n, U.length))) w[dodge && s[a] < s[CS] ? CS : a] += share / Math.min(n, U.length); };
+  if (rule.planWeights) return [...rule.planWeights];
   if (rule.plan) { ASSETS.forEach((a, i) => { w[i] = (rule.plan[a] || 0) / 100; }); if (rule.plan["스윙"]) best(2, rule.plan["스윙"] / 100, [3, 6, 12]); return w; }
-  w[BOND] = (1 - R) * (type === "fixed" || type === "dual" ? 1 : 2 / 3);
+  if (own && type === "fixed") return [...P.baseWeights];      // 기준 포트 비중 그대로 = 기준과 같음
+  if (own) safe(1 - R); else w[B] = (1 - R) * (type === "fixed" || type === "dual" ? 1 : 2 / 3);
   if (type === "momentum") best(rule.n, R, rule.look, rule.dodge);
-  else if (type === "inverse") { const sc = score(rule.look); if (!sc) w[CASH] += R; else for (const a of [0, 1, 2, 3].sort((a, b) => sc[a] - sc[b]).slice(0, rule.n)) w[a] += R / rule.n; }
-  else if (type === "lowvol") { const e = M[m], sd = [0, 1, 2, 3].map(a => { const r = []; for (let t = Math.max(1, e - 119); t <= e; t++) r.push(V[a][t] / V[a][t - 1] - 1); const mean = sum(r) / r.length; return Math.sqrt(sum(r, x => (x - mean) ** 2) / (r.length - 1)); }); for (const a of [0, 1, 2, 3].sort((a, b) => sd[a] - sd[b]).slice(0, rule.n)) w[a] += R / rule.n; }
-  else if (type === "breakout") { const on = [0, 1, 2, 3].filter(a => m >= 11 && at(a) >= .95 * Math.max(...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(k => at(a, k)))); if (!on.length) w[CASH] += R; else for (const a of on) w[a] += R / on.length; }
-  else if (type === "seasonal") { const mon = +P.days[M[m]].slice(5, 7); if (mon >= 11 || mon <= 4) for (let a = 0; a < 4; a++) w[a] = R / 4; else w[CASH] += R; }
-  else if (type === "goldmix") { w[3] += R / 2; best(2, R / 2, rule.look, rule.dodge); }
-  else if (type === "average") for (let a = 0; a < 4; a++) w[m >= 9 && at(a) > sum([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], k => at(a, k)) / 10 ? a : CASH] += R / 4;
-  else if (type === "dual") { const s = score(rule.look); w[!s ? CASH : s[0] <= s[CASH] ? BOND : s[0] >= s[2] ? 0 : 2] += R; }
+  else if (type === "inverse") { const sc = score(rule.look); if (!sc) w[CS] += R; else for (const a of [...U].sort((a, b) => sc[a] - sc[b]).slice(0, Math.min(rule.n, U.length))) w[a] += R / Math.min(rule.n, U.length); }
+  else if (type === "lowvol") { const e = M[m], sd = U.map(a => { const r = []; for (let t = Math.max(1, e - 119); t <= e; t++) r.push(V[a][t] / V[a][t - 1] - 1); const mean = sum(r) / r.length; return Math.sqrt(sum(r, x => (x - mean) ** 2) / (r.length - 1)); }); [...U].sort((a, b) => sd[U.indexOf(a)] - sd[U.indexOf(b)]).slice(0, Math.min(rule.n, U.length)).forEach(a => { w[a] += R / Math.min(rule.n, U.length); }); }
+  else if (type === "breakout") { const on = U.filter(a => m >= 11 && at(a) >= .95 * Math.max(...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(k => at(a, k)))); if (!on.length) w[CS] += R; else for (const a of on) w[a] += R / on.length; }
+  else if (type === "seasonal") { const mon = +P.days[M[m]].slice(5, 7); if (mon >= 11 || mon <= 4) for (const a of U) w[a] += R / U.length; else w[CS] += R; }
+  else if (type === "goldmix") { w[P.fixedHalf ?? 3] += R / 2; best(2, R / 2, rule.look, rule.dodge); }
+  else if (type === "average") for (const a of U) w[m >= 9 && at(a) > sum([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], k => at(a, k)) / 10 ? a : CS] += R / U.length;
+  else if (type === "dual") { const s = score(rule.look); if (own) { const a = s && [...U].sort((x, y) => s[y] - s[x])[0]; w[!s || s[a] <= s[CS] ? CS : a] += R; } else w[!s ? CS : s[0] <= s[CS] ? B : s[0] >= s[2] ? 0 : 2] += R; }
   else {
     let k = R;
-    if (type === "calm") { const e = M[m], r = []; for (let t = Math.max(1, e - 119); t <= e; t++) r.push(sum([0, 1, 2, 3], a => V[a][t] / V[a][t - 1] - 1) / 4); const mean = sum(r) / r.length, sd = Math.sqrt(sum(r, x => (x - mean) ** 2) / (r.length - 1) * 261); k = Math.min(R, .1 / sd); }
-    for (let a = 0; a < 4; a++) w[a] = k / 4;
+    if (type === "calm") { const e = M[m], r = []; for (let t = Math.max(1, e - 119); t <= e; t++) r.push(sum(U, a => V[a][t] / V[a][t - 1] - 1) / U.length); const mean = sum(r) / r.length, sd = Math.sqrt(sum(r, x => (x - mean) ** 2) / (r.length - 1) * 261); k = Math.min(R, .1 / sd); }
+    for (const a of U) w[a] += k / U.length;
   }
-  w[CASH] += 1 - sum(w); return w;
+  w[CS] += 1 - sum(w); return w;
 }
 
 /** 지금(마지막 달 말 신호) 이 규칙이 담는 자산 비중. ASSETS 순서 */
@@ -203,7 +208,7 @@ export const currentWeights = (P, rule) => weigh(P, rule, P.months.length - 1);
 
 /** 규칙대로 했을 때의 흐름. 달 말 값으로 정하고 다음 거래일의 수익부터 적용한다. 보수 연 0.3%, 거래액의 0.1%를 뺀다 */
 export function simulate(P, rule) {
-  const every = rule.every || 3, first = P.days.findIndex(d => d >= START), value = []; let part = [0, 0, 0, 0, .3, .7], m = 0, turn = 0;
+  const every = rule.every || 3, first = P.days.findIndex(d => d >= START), value = []; let part = P.pick ? P.value.map((_, a) => a === (P.cash ?? CASH) ? 1 : 0) : [0, 0, 0, 0, .3, .7], m = 0, turn = 0;      // [카리나 2027-01-01] 기준 포트 패널은 종목 수만큼
   for (let t = 1; t < P.days.length; t++) {
     if (P.months[m] === t - 1) {
       if (+P.days[t - 1].slice(5, 7) % every === 0) { const all = sum(part), w = weigh(P, rule, m), moved = sum(w.map((x, a) => Math.abs(x * all - part[a]))) / all; part = w.map(x => x * all * (1 - COST * moved)); if (t >= first) turn += moved; }
@@ -259,6 +264,28 @@ export function prove(P, plans, old) {
 }
 /** 맛의 스윙 몫을 네 자산에 고르게 나눈 고정 비중 */
 export const noSwing = plan => { const { 스윙 = 0, ...w } = plan; for (const a of ASSETS.slice(0, 4)) w[a] = (w[a] || 0) + 스윙 / 4; return w; };
+
+/** [카리나 2027-01-01] 기준 포트 종목들로 실험실 패널을 만든다. items=[{name,code,w,risky,cls,fall}], histories는 items와 같은 순서(현금은 null).
+ * 상장 전(자료 시작 전)은 같은 종류의 긴 자료(미국500·채권 등)로 대신 이어 붙이고 actualFrom에 실제 자료 시작일을 적는다. 화면에서 반드시 밝힌다. */
+export function ownPanel(P, items, histories) {
+  const list = items.map(x => ({ ...x })); if (!list.some(x => !x.code)) list.push({ name: "현금", code: null, w: 0, risky: false, cls: "예금" });
+  const total = sum(list, x => x.w) || 1, baseWeights = list.map(x => x.w / total);
+  const proxy = x => { const i = ASSETS.indexOf(x.cls); if (i >= 0) return P.value[i]; const s = x.fall ?? STOCK[x.cls] ?? 1, out = [1]; for (let t = 1; t < P.days.length; t++) out.push(out[t - 1] * (1 + s * (P.value[0][t] / P.value[0][t - 1] - 1) + (1 - s) * (P.value[BOND][t] / P.value[BOND][t - 1] - 1))); return out; };
+  const actualFrom = [], value = list.map((x, j) => {
+    const h = histories[j]; if (!x.code || !h?.days?.length) { actualFrom.push(null); return P.days.map(() => 1); }
+    actualFrom.push(h.days[0]); const px = proxy(x), first = Math.max(0, before(P.days, h.days[0])), out = new Array(P.days.length); let i = 0;
+    for (let t = first; t < P.days.length; t++) { while (i + 1 < h.days.length && h.days[i + 1] <= P.days[t]) i++; out[t] = h.value[i]; }
+    for (let t = 0; t < first; t++) out[t] = out[first] * px[t] / px[first];
+    return out;
+  });
+  const pick = list.flatMap((x, i) => x.code && x.risky ? [i] : []), safeIdx = list.flatMap((x, i) => !x.risky ? [i] : []), safeSum = sum(safeIdx, i => baseWeights[i]);
+  const cash = list.findIndex(x => !x.code), gold = list.findIndex(x => x.cls === "금");
+  return { days: P.days, months: P.months, value, names: list.map(x => x.name), codes: list.map(x => x.code), baseWeights, actualFrom,
+    pick: pick.length ? pick : list.flatMap((x, i) => x.code ? [i] : []), cash, bond: cash,
+    safeWeights: safeSum > 0 ? list.map((_, i) => safeIdx.includes(i) ? baseWeights[i] / safeSum : 0) : list.map((_, i) => i === cash ? 1 : 0),
+    fixedHalf: gold >= 0 ? gold : baseWeights.indexOf(Math.max(...baseWeights)),
+    proxyShare: list.reduce((s, x, i) => s + (actualFrom[i] && actualFrom[i] > START ? baseWeights[i] : 0), 0) };
+}
 
 // ── 조합 찾기 ──
 export const SPLIT = "2024-12-24";      // 이날까지의 자료로만 고른다. 그 뒤는 고른 조합을 확인하는 데만 쓴다
