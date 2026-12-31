@@ -523,7 +523,11 @@ function poolPage() {
   const group = (name, list, wide) => el("div", { class: "set", style: wide ? { gridColumn: "1/-1" } : {} }, el("small", {}, name), el("div", { class: "btns", role: "group", "aria-label": name }, list.map(([t, on, go]) => { const b = btn(t, () => set(go()), "small"); if (on) marks.push([b, on]); return b; })));
   const one = (name, key, show) => group(name, PICK[key].map(v => [show(v), () => S.pool[key] === v, () => ({ [key]: v })]));
   const cell = s => el("td", {}, s ? [el("b", {}, move(s.gain * 100)), el("small", {}, "하락 " + mdd(s.drop))] : "–");
-  const trust = el("div", {}, btn("이 방법이 믿을 만한가", () => check()));
+  // [카리나 2027-01-01] 백테스트 검증 버튼을 눈에 띄게: 이름에 백테스트 명시 + 설명 추가
+  const trust = el("div", { class: "note", style: { padding: "20px 22px", border: "2px solid var(--ink)", borderRadius: "14px" } },
+    el("h3", { style: { fontSize: "19px", marginBottom: "8px" } }, "백테스트 검증 — 이 방법이 믿을 만한가"),
+    el("p", { style: { marginBottom: "14px", lineHeight: "1.55" } }, "과거로 돌아가 해마다 그때까지의 자료만으로 같은 방법으로 조합을 고르고, 다음 1년 성적을 무작위 조합과 견줍니다. 우연히 좋아 보이는 조합인지, 방법 자체가 무작위보다 나은지 확인하는 백테스트입니다."),
+    btn("백테스트로 검증하기", () => check(), "main"));
 
   /** 조금씩 나눠 하는 계산을 끝까지 부른다. 설정이 바뀌면 그만둔다 */
   async function slow(slot, still, ...job) { let r = await X.call(...job); while (!r && still()) r = await X.call("more", slot); return still() ? r : null; }
