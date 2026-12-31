@@ -335,7 +335,7 @@ const ownPanel = async (P, base) => { const key = base.id + JSON.stringify(base.
   const histories = await Promise.all(base.targets.map(async x => { if (!x.code) return null; const own = await history(x.code), old = C.elder(E[x.code], D.etf); return old ? C.splice(own, await history(old)) : own; }));
   const panel = C.ownPanel(P, base.targets, histories); ownCache = { key, panel }; return panel; };
 const baseRow = redraw => { if (S.labBase && !S.saved[S.labBase]) S.labBase = ""; const list = [["", "매운맛 (지금 규칙)"], ...Object.entries(S.saved).sort((a, b) => a[0] < b[0] ? 1 : -1).map(([id, o]) => [id, o.name])], b = baseInfo();
-  return el("div", { class: "set" }, el("small", {}, "기준 포트"), el("div", { class: "btns", role: "group", "aria-label": "기준 포트" }, list.map(([id, name]) => btn(name, e => { S.labBase = id; save(); const i = [...e.currentTarget.parentNode.children].indexOf(e.currentTarget); redraw(); document.querySelectorAll('[aria-label="기준 포트"] button')[i]?.focus({ preventScroll: true }); }, "small", { "aria-pressed": String((S.labBase || "") === id) }))),
+  return el("div", { class: "set base-set" }, el("small", {}, "기준 포트"), el("div", { class: "btns", role: "group", "aria-label": "기준 포트" }, list.map(([id, name]) => btn(name, e => { S.labBase = id; save(); const i = [...e.currentTarget.parentNode.children].indexOf(e.currentTarget); redraw(); document.querySelectorAll('[aria-label="기준 포트"] button')[i]?.focus({ preventScroll: true }); }, "small", { "aria-pressed": String((S.labBase || "") === id) }))),
     el("small", { class: "dim", style: { display: "block" } }, "기준을 바꾸면 그래프·연수익 차이·표가 그 포트 기준으로 다시 계산되고, 전략도 그 포트 종목들 가운데서 고릅니다. 저장한 조합은 비중을 그대로 들고 분기마다 되돌린 것으로 계산합니다." + (Object.keys(S.saved).length ? "" : " 포트 설계나 조합 찾기에서 조합을 저장하면 여기서 기준으로 고를 수 있습니다.") + (b.own ? " 종목이 상장하기 전 기간은 같은 종류의 긴 자료로 대신 계산했습니다. 실제 종목 흐름과는 다를 수 있습니다." : ""))); };
 function lab() {
   if (route()[1] === "best") return bestPage(); if (route()[1] === "find") return poolPage(); if (route()[1] === "index") return finder(); if (route()[1] === "saved") return savedPage();
@@ -404,9 +404,9 @@ function savedPage() {
 }
 function take(rows) { const old = [S.custom, S.pick]; S.custom = rows; S.pick = "직접"; save(); location.hash = "#/plan"; toast("직접 설계로 가져왔습니다. 주문도 이 비중으로 바뀝니다", () => { [S.custom, S.pick] = old; }); }
 let gridCache = null;
-// [카리나 2027-01-01] 백테스트 최적 조합 찾기: 기준 포트 종목 비중을 5% 단위로 탐색, 앞 70%로 고르고 뒤 30%로 확인한다(과최적화 경고 포함).
+// [카리나 2027-01-01] 최근 1년(2025~) 기간 추가, 기준 포트 영역 레이아웃 정리(설명문 전체 폭). 백테스트 최적 조합 찾기: 기준 포트 종목 비중을 5% 단위로 탐색, 앞 70%로 고르고 뒤 30%로 확인한다(과최적화 경고 포함).
 function bestPage() {
-  if (!S.best || ![2001,2015,2020,2021,2023].includes(S.best.from)) S.best = { from: 2023, risk: 100, max: 60, drop: -50 };
+  if (!S.best || ![2001,2015,2020,2021,2023,2025].includes(S.best.from)) S.best = { from: 2023, risk: 100, max: 60, drop: -50 };
   const out = el("div", { "aria-live": "polite" }, el("p", { class: "dim" }, "과거 자료를 불러오는 중입니다")), marks = [];
   let P, draw = () => {};
   const set = o => { Object.assign(S.best, o); save(); marks.forEach(([b, on]) => b.setAttribute("aria-pressed", String(on()))); draw(); };
@@ -442,7 +442,7 @@ function bestPage() {
       })));
   };
   const page = el("div", { class: "in page" }, el("h1", {}, "최적 조합 찾기 (백테스트)"), el("p", { class: "lead" }, "기준 포트 종목들의 비중 조합을 과거 자료로 모두 시험해 최적 조합을 찾습니다. 앞 기간으로 고르고 뒤 기간으로 확인합니다. 과거 계산이며 투자 권유가 아닙니다."), labTabs("/best"),
-    el("div", { class: "sets" }, el("div", { style: { gridColumn: "1/-1" } }, baseRow(() => render())), one("계산 기간", "from", [2001, 2015, 2020, 2021, 2023], v => v === 2001 ? "전체(2001~)" : v === 2021 ? "최근 5년" : v === 2023 ? "최근 3년" : v + "부터"),
+    el("div", { class: "sets" }, el("div", { style: { gridColumn: "1/-1" } }, baseRow(() => render())), one("계산 기간", "from", [2001, 2015, 2020, 2021, 2023, 2025], v => v === 2001 ? "전체(2001~)" : v === 2021 ? "최근 5년" : v === 2023 ? "최근 3년" : v === 2025 ? "최근 1년" : v + "부터"),
       one("위험자산 몫 상한", "risk", [70, 100], v => v + "%"), one("한 종목 최대 비중", "max", [40, 60, 100], v => v === 100 ? "제한 없음" : v + "%"),
       one("앞 기간 최대 하락 제한", "drop", [-20, -35, -50], v => v + "%")),
     el("section", { class: "sec" }, out),

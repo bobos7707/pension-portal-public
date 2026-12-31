@@ -89,3 +89,8 @@ dialog{width:min(640px,calc(100vw - 24px));max-height:min(760px,calc(100dvh - 48
 
 /* 저작권 워터마크: 보보의 영역전개 */
 body::after { content: "보보의 영역전개 · t.me/bobo3000s"; position: fixed; right: 14px; bottom: 10px; z-index: 9999; pointer-events: none; font-size: 12px; font-weight: 700; letter-spacing: .04em; color: currentColor; opacity: .28; }
+
+/* [카리나 2027-01-01] 기준 포트 영역: 설명문이 좁은 라벨 열에 깨져 들어가던 것 수정, 여백 정리 */
+.sets .set.base-set{grid-column:1/-1;grid-template-columns:118px minmax(0,1fr);row-gap:6px}
+.sets .set.base-set>.dim{grid-column:2;max-width:72ch;line-height:1.55;font-size:13px}
+@media(max-width:860px){.sets .set.base-set{grid-template-columns:104px minmax(0,1fr)}}
