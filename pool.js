@@ -80,19 +80,19 @@ export function lucky(Q, o, rnd, exact) {
 }
 
 /** 하나씩 옮기거나 바꿔 보며 더 나아지지 않을 때까지 찾는다 */
-export function solve(Q, o, limit) {
-  const X = Q.items, rnd = random(7), cap = o.risk / 5, starts = [], T = Q.T; for (let i = 0; i < 20000 && starts.length < 3; i++) { const W = lucky(Q, o, rnd); if (W) starts.push(W); }
+export function solve(Q, o, limit, mus, stats) {
+  const X = Q.items, rnd = random(7), cap = o.risk / 5, starts = [], T = Q.T, MU = i => mus ? mus[i] : X[i].mu; for (let i = 0; i < 20000 && starts.length < 3; i++) { const W = lucky(Q, o, rnd); if (W) starts.push(W); }
   let best = null; const trial = new Float64Array(T);
   for (const W of starts) {
-    let p = blend(Q, W), mu = sum(W, ([i, u]) => X[i].mu * u) / UNIT, score = judge(p, mu, limit);
+    let p = blend(Q, W), mu = sum(W, ([i, u]) => MU(i) * u) / UNIT, score = judge(p, mu, limit);
     for (let step = 0; step < 200; step++) {
       let top = score + 1e-7, act = null; const risky = sum(W, ([i, u]) => X[i].e.risky ? u : 0), held = new Set(W.map(w => w[0]));
-      const test = (i, j, u, go) => { if (risky + ((X[j].e.risky ? 1 : 0) - (X[i].e.risky ? 1 : 0)) * u > cap) return; const a = X[i].row, b = X[j].row, k = u / UNIT; for (let t = 0; t < T; t++) trial[t] = p[t] + (b[t] - a[t]) * k; const s = judge(trial, mu + (X[j].mu - X[i].mu) * k, limit); if (s > top) { top = s; act = go; } };
+      const test = (i, j, u, go) => { if (stats) stats.n++; if (risky + ((X[j].e.risky ? 1 : 0) - (X[i].e.risky ? 1 : 0)) * u > cap) return; const a = X[i].row, b = X[j].row, k = u / UNIT; for (let t = 0; t < T; t++) trial[t] = p[t] + (b[t] - a[t]) * k; const s = judge(trial, mu + (MU(j) - MU(i)) * k, limit); if (s > top) { top = s; act = go; } };
       W.forEach((w, x) => {
         for (let j = 0; j < X.length; j++) if (!held.has(j) && w[1] <= X[j].cap) test(w[0], j, w[1], () => { W[x] = [j, w[1]]; });
         if (w[1] > 1) W.forEach((z, y) => { if (y !== x && z[1] < X[z[0]].cap) test(w[0], z[0], 1, () => { w[1]--; z[1]++; }); });
       });
-      if (!act) break; act(); score = top; p = blend(Q, W); mu = sum(W, ([i, u]) => X[i].mu * u) / UNIT;
+      if (!act) break; act(); score = top; p = blend(Q, W); mu = sum(W, ([i, u]) => MU(i) * u) / UNIT;
     }
     if (!best || score > best.score) best = { W, score };
   }
@@ -139,6 +139,23 @@ export function find(M, o) {
       hot: { used: perf(M.hot, from, cut), after: look(M.hot)[0], y2: look(M.hot)[1], y1: look(M.hot)[2], all: perf(M.hot, from, end) } });
   }
   return { cards, passed: Q.passed, left: Q.items.length, safe: Q.items.filter(x => !x.e.risky).length, day: M.day(end) };
+}
+
+/** [카리나 2027-01-01] 백테스트 최적 조합 추천: 조건 맞는 ETF 풀에서 앞 기간(최근 1년 반 전까지 5년) 실제 수익만으로
+    비중 조합을 탐색해 고르고, 뒤 기간(최근 1년 반)은 고를 때 쓰지 않고 확인만 한다. 기대 수익을 종류 평균으로 당기지 않으므로
+    find보다 과최적화에 약하다. 화면에 시험 횟수와 과최적화 경고를 함께 보여야 한다. */
+export function optimizePool(M, o) {
+  const end = M.end, split = end - 78, Q = pool(M, o, split, Math.max(104, o.age * 52 - (end - split))), cards = [], stats = { n: 0 };
+  const mus = Q.items.map(x => sum(x.row) / Q.T * 52);
+  for (const [kind, limit] of Q.items.length < o.n ? [] : limits(M, o, split)) {
+    const W = solve(Q, o, limit, mus, stats), p = W && blend(Q, W);
+    if (!W || rowDrop(p) > limit + 1e-4) continue;
+    const parts = partsOf(Q, W), from = Math.max(...parts.map(x => x.e.start), Q.a), v = path(M, parts, from);
+    cards.push({ kind, limit, parts: parts.map((x, i) => ({ code: x.e.code, w: Math.round(x.w * 100), same: Q.items[W[i][0]].same })).sort((x, y) => y.w - x.w),
+      front: perf(v, from, split), back: perf(v, split, end), all: perf(v, from, end),
+      hot: { front: perf(M.hot, from, split), back: perf(M.hot, split, end), all: perf(M.hot, from, end) } });
+  }
+  return { cards, passed: Q.passed, left: Q.items.length, tested: stats.n, fromDay: M.day(Q.a), splitDay: M.day(split), toDay: M.day(end) };
 }
 
 /** 바로 앞 find의 세 조합을 무작위와 견준다 */

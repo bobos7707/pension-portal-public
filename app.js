@@ -508,7 +508,7 @@ const DECK = { gain: ["수익 먼저", d => `하락 ${d} 안에서 기대 수익
 function poolPage() {
   const PICK = { drop: [-10, -15, -20, -25, -35], risk: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].filter(x => x <= cap()), n: [4, 5, 6, 7, 8], max: [10, 15, 20, 30], age: [3, 5, 10], size: [100, 500, 1000, 5000] }, base = { off: [], month: false, age: 5, size: 500, n: 6, max: 20, risk: 70, drop: -20, strat: "none" }, s0 = S.pool;
   if (!(s0 && Object.entries(PICK).every(([k, L]) => L.includes(s0[k])) && typeof s0.month === "boolean" && ["none", "momentum", "inverse", "lowvol", "breakout", "average", "seasonal", "calm"].includes(s0.strat || "none") && Array.isArray(s0.off) && s0.off.every(k => KINDS.includes(k)))) S.pool = base;
-  const note = t => el("p", { class: "dim" }, t), out = el("div", {}, note("ETF 흐름을 불러오는 중입니다")), count = el("p", { "aria-live": "polite" }), proofBox = el("div", { class: "gap" }), adds = el("div", {}, note("위의 계산이 끝나면 보여 줍니다")), marks = [], p = x => C.pct(x * 100).replace("%", "%p"); let X = null, turn = 0, trusting = 0;
+  const note = t => el("p", { class: "dim" }, t), out = el("div", {}, note("ETF 흐름을 불러오는 중입니다")), count = el("p", { "aria-live": "polite" }), proofBox = el("div", { class: "gap" }), adds = el("div", {}, note("위의 계산이 끝나면 보여 줍니다")), bestBox = el("div", {}, note("위의 계산이 끝나면 보여 줍니다")), marks = [], p = x => C.pct(x * 100).replace("%", "%p"); let X = null, turn = 0, trusting = 0;
   const stratBoxes = [];
   const fillStrat = () => { const strat = S.pool.strat || "none"; for (const { c, box, rows } of stratBoxes) { if (strat === "none" || !X) { box.hidden = true; rows?.(null, null); continue; } box.hidden = false; box.replaceChildren("전략 적용 결과를 계산하는 중입니다"); X.call("rotate", c.parts, strat).then(r => { if ((S.pool.strat || "none") !== strat) return; rows?.(undefined, r); box.replaceChildren(el("b", {}, "전략 적용 시: "), r ? `전체 연 ${C.pct(r.all.gain * 100)} · 하락 ${mdd(r.all.drop)} / 고른 뒤 2년 연 ${C.pct(r.after.gain * 100)} · 하락 ${mdd(r.after.drop)} / 최근 1년 ${C.pct(r.y1.gain * 100)}` : "자료가 짧아 계산할 수 없습니다", r && el("small", { style: { display: "block" } }, `지금 담는 것: ${r.now.map(x => `${E[x.code].이름} ${x.w}%`).join(" · ")} (안전자산 몫 고정, 위험자산 몫 안에서 분기마다 교체, ${r.from}부터)`)); }).catch(() => box.replaceChildren("전략 적용 결과를 계산하지 못했습니다")); } };
   const mark = () => marks.forEach(([b, on]) => b.setAttribute("aria-pressed", String(on()))), set = o => { const onlyStrat = Object.keys(o).length === 1 && "strat" in o; S.pool = { ...S.pool, ...o }; save(); mark(); if (onlyStrat) fillStrat(); else draw(); };
@@ -526,8 +526,32 @@ function poolPage() {
       count.textContent = `살 수 있는 ETF ${num(X.got)}개 가운데 조건에 맞는 것이 ${r.passed}개, 같은 지수이거나 거의 똑같이 움직이는 것을 하나로 묶으면 ${r.left}개입니다.`;
       if (!r.cards.length) out.replaceChildren(el("div", { class: "note" }, el("h3", {}, "조건에 맞는 조합이 없습니다"), el("p", {}, r.left < o.n ? "후보가 모자랍니다. 종류를 더 켜거나 규모와 상장 기간을 낮춰 보세요." : r.safe * 40 < 100 - o.risk ? "위험자산이 아닌 후보가 모자랍니다. 채권이나 단기채를 켜 보세요." : "최대 하락을 더 크게 하거나 채권과 단기채를 켜 보세요.")));
       else { const slots = {}; out.replaceChildren(r.cards.length < 3 ? el("p", { class: "note", style: { marginBottom: "24px" } }, "하락이 더 작은 조합은 이 조건으로 찾지 못했습니다.") : "", el("div", { class: "cards" }, r.cards.map(c => card(c, slots, o)))); later = async () => { const L = await slow("slow", () => me === turn, "luck"); if (L) for (const k in L) slots[k]?.(L[k]); }; }
-      fillStrat(); await ten(me, o); if (me === turn) await later();
+      fillStrat(); await best(me, o); if (me !== turn) return; await ten(me, o); if (me === turn) await later();
     } catch (e) { if (me === turn) out.replaceChildren(el("p", { class: "note warn" }, e.message)); }
+  }
+  // [카리나 2027-01-01] 백테스트 최적 조합 추천: 앞 기간 실제 수익만으로 고르고 뒤 기간으로 확인한다(과최적화 경고 포함)
+  async function best(me, o) {
+    try {
+      const r = await X.call("optimizePool", o); if (me !== turn) return;
+      if (!Array.isArray(S.tried)) S.tried = [];
+      const tid = "poolbest/" + [o.drop, o.risk, o.n, o.max, o.age, o.size, o.month, o.off.join(",")].join("/");
+      if (!S.tried.includes(tid)) { S.tried.push(tid); save(); }
+      if (!r.cards.length) { bestBox.replaceChildren(el("p", { class: "note" }, "이 조건으로는 백테스트 최적 조합을 찾지 못했습니다. 최대 하락을 더 크게 하거나 종류를 더 켜 보세요.")); return; }
+      const total = amount();
+      bestBox.replaceChildren(
+        el("p", { class: "note warn" }, el("b", {}, "과최적화 경고: "), `조건에 맞는 ETF ${r.left}개 가운데서 앞 기간(${r.fromDay}~${r.splitDay}) 실제 수익만으로 조합을 ${num(r.tested)}번 시험해 골랐습니다. 뒤 기간(${r.splitDay}~${r.toDay})은 고를 때 쓰지 않은 확인용입니다. 기대 수익을 종류 평균으로 당기지 않은 순수 백테스트라 위 조합보다 과최적화에 약합니다. 지금까지 실험실에서 ${S.tried.length}가지를 시험했습니다.`),
+        el("div", { class: "cards gap" }, r.cards.map(c => {
+          const limit = "-" + (c.limit * 100).toFixed(0) + "%", sec = el("section");
+          sec.append(el("h2", {}, DECK[c.kind][0] + " (백테스트 최적)"), el("small", {}, DECK[c.kind][1](limit) + ". 앞 기간 수익이 가장 컸던 쪽입니다."),
+            el("div", { class: "stack", "aria-hidden": "true" }, c.parts.map(x => el("i", { style: { flex: x.w, background: COLOR[E[x.code].묶음] } }))),
+            el("div", { class: "parts" }, c.parts.map(x => { const e = E[x.code]; return [el("b", {}, x.w + "%"), el("span", {}, el("a", { href: "#/etf/" + x.code }, e.이름), el("small", {}, `${kindOf(e)} · ${e.DC한도 === "100%" ? "안전자산" : "위험자산"}${e.한도근거 === "운용사 공식" ? "" : "(추정)"}${x.same > 1 ? ` · 비슷한 ${x.same}개 중 비용과 규모로 고름` : ""}`)), el("span", {}, C.won(total * x.w / 100))]; })),
+            el("div", { class: "scroll gap" }, el("table", { class: "vs" }, el("thead", {}, el("tr", {}, ["", "매운맛", "이 조합"].map(t => el("th", {}, t)))), el("tbody", {}, [["앞 기간(고른 기간)", "front"], ["뒤 기간(확인용)", "back"], ["전체", "all"]].map(([t, k]) => el("tr", {}, el("td", { class: "l" }, t), cell(c.hot[k]), cell(c[k])))))));
+          if (c.back.gain < c.hot.back.gain) sec.append(el("p", { class: "note warn gap" }, "확인용 뒤 기간에는 매운맛보다 못했습니다. 과최적화일 수 있습니다."));
+          if (c.back.drop < -c.limit) sec.append(el("p", { class: "note warn gap" }, `확인용 뒤 기간에는 정한 하락(${limit})보다 더 빠졌습니다.`));
+          sec.append(el("div", { class: "btns gap" }, btn("직접 설계로 가져가기", () => take(c.parts.map(x => ({ c: x.code, w: x.w })))), keepBtn(c.parts.map(x => ({ c: x.code, w: x.w })), DECK[c.kind][0] + " 백테스트 최적", "조합 찾기")));
+          return sec;
+        })));
+    } catch (e) { if (me === turn) bestBox.replaceChildren(el("p", { class: "note warn" }, e.message)); }
   }
   function card(c, slots, o) {
     const total = amount(), body = el("tbody"), rank = el("p", { class: "gap" }, "무작위 조합과 견주는 중입니다"), limit = "-" + (c.limit * 100).toFixed(0) + "%";
@@ -566,6 +590,7 @@ function poolPage() {
       group("전략 적용 (조합 ETF끼리 교체)", [["고정 비중", () => (S.pool.strat || "none") === "none", () => ({ strat: "none" })], ["많이 오른 것", () => S.pool.strat === "momentum", () => ({ strat: "momentum" })], ["적게 오른 것", () => S.pool.strat === "inverse", () => ({ strat: "inverse" })], ["조용한 것", () => S.pool.strat === "lowvol", () => ({ strat: "lowvol" })], ["신고가 근처", () => S.pool.strat === "breakout", () => ({ strat: "breakout" })], ["40주 평균선", () => S.pool.strat === "average", () => ({ strat: "average" })], ["계절", () => S.pool.strat === "seasonal", () => ({ strat: "seasonal" })], ["흔들림 줄이기", () => S.pool.strat === "calm", () => ({ strat: "calm" })]], true),
       group("넣고 싶은 종류", [...KINDS.map(k => [k, () => !S.pool.off.includes(k), () => ({ off: S.pool.off.includes(k) ? S.pool.off.filter(x => x !== k) : [...S.pool.off, k] })]), ["모두 켜기", null, () => ({ off: [] })], ["모두 끄기", null, () => ({ off: [...KINDS] })]], true)),
     el("section", { class: "sec" }, el("div", { class: "head" }, el("div", {}, el("h2", {}, "조건에 맞는 조합"), el("p", {}, "2024년 12월 24일까지의 자료로만 골랐습니다. 그 뒤 두 해는 고를 때 쓰지 않은 채점용입니다."), count)), out, el("div", { class: "gap" }, trust, proofBox)),
+    el("section", { class: "sec" }, el("div", { class: "head" }, el("div", {}, el("h2", {}, "백테스트 최적 조합 추천"), el("p", {}, "위 조건 그대로, 앞 기간 실제 수익만으로 고른 최적 조합입니다. 뒤 기간은 확인용입니다."))), bestBox),
     el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", {}, "내 포트에 하나를 10% 더하면")), adds),
     el("section", { class: "sec" }, el("h2", {}, "고르는 방법과 약점"), el("ul", { class: "lead" }, ["과거 수익을 그대로 믿지 않으려고 ETF마다의 수익은 1/4만, 같은 종류의 평균을 3/4 씁니다. 그래도 과거에 오른 종류로 기웁니다.", "흔들림과 서로의 상관은 지난 5년 자료를 그대로 씁니다. 상장 전의 주는 같은 종류의 평균으로 채워서, 늦게 상장한 ETF의 흔들림이 실제보다 작게 나올 수 있습니다.", "일주일에 하루 값으로 계산해서 실제 최대 하락은 더 깊습니다.", "하나씩 바꿔 가며 찾으므로 가장 좋은 조합이라는 보장은 없습니다. 찾기를 시작하는 조합만 달라져도 해마다의 채점이 몇 해씩 바뀝니다.", "달러 채권은 채권이어도 환율만큼 흔들립니다. 안전자산이라는 말은 DC 한도의 구분일 뿐입니다.", "없어진 ETF는 자료에 없습니다. 한도가 (추정)인 것은 주문 전에 삼성증권 앱에서 확인하세요."].map(t => el("li", {}, t)))));
   engine(t => out.replaceChildren(note(t))).then(x => { X = x; page.append(el("p", { class: "gap" }, el("small", {}, `ETF 흐름은 ${x.day}에 받은 것입니다. ${x.half ? "받다가 멈춰서 받은 데까지만 계산했고, 다음에 켤 때 이어 받습니다. " : ""}${x.out.length ? `뺀 것: ${x.out.join(", ")}.` : ""}`))); draw(); }).catch(e => { out.replaceChildren(el("p", { class: "note warn" }, e.message)); adds.replaceChildren(); });
