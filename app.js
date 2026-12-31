@@ -323,7 +323,7 @@ const KIND = {      // [이름, 하는 일, 약점, 처음 값, 더 고를 수 �
   goldmix: ["금 절반 + 많이 오른 것", "위험자산의 절반은 금에 고정하고, 나머지 절반은 최근 많이 오른 두 자산에 나눕니다.", "금이 오래 쉬는 해에는 절반이 놀고, 나머지 절반은 한두 자산에 몰립니다.", { look: "평균", every: "분기", dodge: false }, ["look", "dodge"]],
   calm: ["흔들림에 맞춰 줄이기", "네 자산을 똑같이 나누고, 최근 여섯 달의 흔들림이 크면 위험자산을 줄입니다.", "조용하다가 갑자기 내리는 때는 막지 못하고, 되오를 때 적게 담고 있습니다.", { every: "매달" }, []],
 };
-const labTabs = at => el("div", { class: "btns gap" }, [["전략 바꿔 보기", ""], ["조합 찾기: 개별 ETF까지", "/find"], ["지수로만", "/index"], [`저장한 조합 ${Object.keys(S.saved).length || ""}`, "/saved"]].map(([t, h]) => btn(t, () => { location.hash = "#/lab" + h; }, "", { "aria-pressed": String(h === at) })));
+const labTabs = at => el("div", { class: "btns gap" }, [["전략 바꿔 보기", ""], ["최적 조합 찾기", "/best"], ["조합 찾기: 개별 ETF까지", "/find"], ["지수로만", "/index"], [`저장한 조합 ${Object.keys(S.saved).length || ""}`, "/saved"]].map(([t, h]) => btn(t, () => { location.hash = "#/lab" + h; }, "", { "aria-pressed": String(h === at) })));
 // [카리나 2027-01-01] 실험실 기준 포트 선택: 매운맛(지금 규칙) 또는 저장한 조합 중 하나를 기준으로 그래프·연수익 차이·표를 다시 계산한다(사용자 지시).
 // 저장한 조합은 이 기기/PC 자료(S.saved)에서만 읽으므로 공개페이지에서는 방문자가 저장한 조합만 기준이 되고 개인 포트는 들어가지 않는다.
 // 저장 조합은 여섯 자산 몫으로 바꿔(sixths) 2001년부터 계산한다. 긴 과거 자료가 없는 종목은 미국500·채권으로 대신한 몫(guess)을 화면에 밝힌다.
@@ -338,7 +338,7 @@ const baseRow = redraw => { if (S.labBase && !S.saved[S.labBase]) S.labBase = ""
   return el("div", { class: "set" }, el("small", {}, "기준 포트"), el("div", { class: "btns", role: "group", "aria-label": "기준 포트" }, list.map(([id, name]) => btn(name, e => { S.labBase = id; save(); const i = [...e.currentTarget.parentNode.children].indexOf(e.currentTarget); redraw(); document.querySelectorAll('[aria-label="기준 포트"] button')[i]?.focus({ preventScroll: true }); }, "small", { "aria-pressed": String((S.labBase || "") === id) }))),
     el("small", { class: "dim", style: { display: "block" } }, "기준을 바꾸면 그래프·연수익 차이·표가 그 포트 기준으로 다시 계산되고, 전략도 그 포트 종목들 가운데서 고릅니다. 저장한 조합은 비중을 그대로 들고 분기마다 되돌린 것으로 계산합니다." + (Object.keys(S.saved).length ? "" : " 포트 설계나 조합 찾기에서 조합을 저장하면 여기서 기준으로 고를 수 있습니다.") + (b.own ? " 종목이 상장하기 전 기간은 같은 종류의 긴 자료로 대신 계산했습니다. 실제 종목 흐름과는 다를 수 있습니다." : ""))); };
 function lab() {
-  if (route()[1] === "find") return poolPage(); if (route()[1] === "index") return finder(); if (route()[1] === "saved") return savedPage();
+  if (route()[1] === "best") return bestPage(); if (route()[1] === "find") return poolPage(); if (route()[1] === "index") return finder(); if (route()[1] === "saved") return savedPage();
   const start = t => ({ type: t, ...KIND[t][3], risk: Math.min(100, S.lab?.risk ?? 70), from: S.lab?.from ?? 2001 }), ok = L => L && KIND[L.type] && EVERY[L.every] && L.risk >= 10 && L.risk <= 100 && (!KIND[L.type][4].includes("look") || LOOK[L.look]) && (!KIND[L.type][4].includes("n") || [1, 2, 3].includes(L.n));
   if (!ok(S.lab)) { S.lab = null; S.lab = start("momentum"); } if (!Array.isArray(S.tried)) S.tried = [];
   const plot = el("div", { class: "chart" }, el("p", { class: "dim" }, "과거 자료를 불러오는 중입니다")), verdict = el("div", { class: "note", "aria-live": "polite" }), table = el("div"), about = el("p", { class: "gap" }), sets = el("div"), legend = el("div", { class: "legend" }), until = el("small"), quick = el("p", { class: "note quick" });
@@ -404,6 +404,54 @@ function savedPage() {
 }
 function take(rows) { const old = [S.custom, S.pick]; S.custom = rows; S.pick = "직접"; save(); location.hash = "#/plan"; toast("직접 설계로 가져왔습니다. 주문도 이 비중으로 바뀝니다", () => { [S.custom, S.pick] = old; }); }
 let gridCache = null;
+// [카리나 2027-01-01] 백테스트 최적 조합 찾기: 기준 포트 종목 비중을 5% 단위로 탐색, 앞 70%로 고르고 뒤 30%로 확인한다(과최적화 경고 포함).
+function bestPage() {
+  if (!S.best || ![2001,2015,2020,2021,2023].includes(S.best.from)) S.best = { from: 2023, risk: 100, max: 60, drop: -50 };
+  const out = el("div", { "aria-live": "polite" }, el("p", { class: "dim" }, "과거 자료를 불러오는 중입니다")), marks = [];
+  let P, draw = () => {};
+  const set = o => { Object.assign(S.best, o); save(); marks.forEach(([b, on]) => b.setAttribute("aria-pressed", String(on()))); draw(); };
+  const group = (name, list) => el("div", { class: "set" }, el("small", {}, name), el("div", { class: "btns", role: "group", "aria-label": name }, list.map(([t, on, go]) => { const b = btn(t, () => set(go()), "small"); marks.push([b, on]); return b; })));
+  const one = (name, key, L, show) => group(name, L.map(v => [show(v), () => S.best[key] === v, () => ({ [key]: v })]));
+  const show = async () => {
+    const base = baseInfo();
+    out.replaceChildren(el("p", { class: "dim" }, "조합을 모두 계산하는 중입니다…"));
+    await new Promise(r => setTimeout(r, 30));
+    const Q = base.own ? await ownPanel(P, base) : P;
+    const names = base.own ? Q.names : C.ASSETS, codes = base.own ? Q.codes : C.ASSETS.map(a => D.buy[a]);
+    const risky = base.own ? Q.names.map((_, i) => Q.pick.includes(i)) : C.ASSETS.map((_, i) => i < 4);
+    const R = C.optimize(Q, { from: `${S.best.from}-01-01`, risk: S.best.risk, max: S.best.max, drop: S.best.drop, risky });
+    if (!Array.isArray(S.tried)) S.tried = [];
+    const tid = "best/" + [base.short, S.best.from, S.best.risk, S.best.max, S.best.drop].join("/");
+    if (!S.tried.includes(tid)) { S.tried.push(tid); save(); }
+    if (!R.picks.length) { out.replaceChildren(el("div", { class: "note warn" }, el("h3", {}, "조건에 맞는 조합이 없습니다"), el("p", {}, "최대 하락 제한이나 한 종목 최대 비중을 풀어 보세요."))); return; }
+    const basePath = base.own ? C.simulate(Q, { planWeights: Q.baseWeights }) : C.simulate(P, { plan: base.plan });
+    const cell = x => el("td", {}, el("b", {}, move(x.gain * 100)), el("small", {}, "하락 " + mdd(x.drop)));
+    const spans = path => [C.span(path, R.fromDay, R.splitDay), C.span(path, R.splitDay, R.toDay), C.span(path, R.fromDay, R.toDay)];
+    const mine = spans(basePath), p = x => C.pct(x * 100).replace("%", "%p");
+    out.replaceChildren(
+      el("p", { class: "note warn" }, el("b", {}, "과최적화 경고: "), `${base.short} 종목 ${names.length}개 비중을 5% 단위로 ${num(R.tested)}개 조합을 시험했습니다. 앞 기간(${R.fromDay}~${R.splitDay})으로만 골랐고 뒤 기간(${R.splitDay}~${R.toDay})은 확인용입니다. 많이 시험할수록 우연히 좋아 보이는 조합이 나오며, 지금까지 실험실에서 ${S.tried.length}가지를 시험했습니다.` + (base.own ? " 상장 전 기간은 같은 종류의 긴 자료로 대신 계산했습니다. 실제 종목 흐름과는 다를 수 있습니다." : "")),
+      el("div", { class: "cards gap" }, R.picks.map(r => {
+        const path = C.simulate(Q, { planWeights: r.w }), s = spans(path), g = C.gap(path, basePath);
+        const rows = names.map((nm, i) => ({ nm, c: codes[i], w: Math.round(r.w[i] * 100) })).filter(x => x.w > 0);
+        return el("section", {}, el("h2", {}, CARD[r.kind][0] + " (최적 조합)"), el("small", {}, CARD[r.kind][1] + ". 상위 50개 평균에 가장 가까운 조합입니다."),
+          el("div", { class: "parts gap" }, rows.map(x => [el("b", {}, x.w + "%"), el("span", {}, x.nm), el("span", {}, C.won(amount() * x.w / 100))])),
+          el("table", { class: "vs gap" }, el("thead", {}, el("tr", {}, ["", base.name, "이 조합"].map(t => el("th", {}, t)))), el("tbody", {}, ["앞 기간(고른 기간)", "뒤 기간(확인용)", "전체"].map((t, i) => el("tr", {}, el("td", { class: "l" }, t), cell(mine[i]), cell(s[i]))))),
+          el("p", { class: "gap" }, `기준과의 연수익 차이 ${p(g.mid)}, 90% 범위 ${p(g.low)}에서 ${p(g.high)}. ${g.low <= 0 && g.high >= 0 ? "운일 수 있는 차이입니다." : "과거의 차이이며 앞으로도 그렇다는 뜻은 아닙니다."}`),
+          s[1].gain < mine[1].gain && el("p", { class: "note warn gap" }, "확인용 뒤 기간에는 기준보다 못했습니다. 과최적화일 수 있습니다."),
+          el("div", { class: "btns gap" }, btn("직접 설계로 가져가기", () => take(rows.filter(x => x.c && E[x.c]).map(x => ({ c: x.c, w: x.w })))), keepBtn(rows.filter(x => x.c && E[x.c]).map(x => ({ c: x.c, w: x.w })), CARD[r.kind][0] + " 최적 조합", "최적 조합 찾기")));
+      })));
+  };
+  const page = el("div", { class: "in page" }, el("h1", {}, "최적 조합 찾기 (백테스트)"), el("p", { class: "lead" }, "기준 포트 종목들의 비중 조합을 과거 자료로 모두 시험해 최적 조합을 찾습니다. 앞 기간으로 고르고 뒤 기간으로 확인합니다. 과거 계산이며 투자 권유가 아닙니다."), labTabs("/best"),
+    el("div", { class: "sets" }, el("div", { style: { gridColumn: "1/-1" } }, baseRow(() => render())), one("계산 기간", "from", [2001, 2015, 2020, 2021, 2023], v => v === 2001 ? "전체(2001~)" : v === 2021 ? "최근 5년" : v === 2023 ? "최근 3년" : v + "부터"),
+      one("위험자산 몫 상한", "risk", [70, 100], v => v + "%"), one("한 종목 최대 비중", "max", [40, 60, 100], v => v === 100 ? "제한 없음" : v + "%"),
+      one("앞 기간 최대 하락 제한", "drop", [-20, -35, -50], v => v + "%")),
+    el("section", { class: "sec" }, out),
+    el("section", { class: "sec" }, el("h2", {}, "이 계산의 약점"), el("ul", { class: "lead" }, ["조합을 수만 개 시험하면 우연히 좋아 보이는 조합이 반드시 나옵니다. 뒤 기간 성적이 앞 기간보다 크게 나쁘면 과최적화로 보세요.", "상장 전 기간은 같은 종류의 긴 자료로 대신 계산했습니다. 실제 종목 흐름과는 다를 수 있습니다.", "보수 연 0.3%를 뺐고 분기마다 비중을 되돌린 것으로 계산합니다. 과거 값이며 투자 권유가 아닙니다."].map(t => el("li", {}, t)))));
+  marks.forEach(([b, on]) => b.setAttribute("aria-pressed", String(on())));
+  assets().then(x => { P = x.P; draw = () => show().catch(e => out.replaceChildren(el("p", { class: "note warn" }, e.message))); draw(); }).catch(e => out.replaceChildren(el("p", { class: "note warn" }, e.message)));
+  return page;
+}
+
 function finder() {
   const base = { drop: -20, risk: 70, max: 40, must: [], ban: [] }, DROP = [-10, -15, -20, -25, -35], RISK = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].filter(x => x <= cap()), MAX = [20, 30, 40, 50, 100], names = L => Array.isArray(L) && L.every(a => C.ASSETS.includes(a)), f = S.find;
   if (!(f && DROP.includes(f.drop) && RISK.includes(f.risk) && MAX.includes(f.max) && names(f.must) && names(f.ban))) S.find = base;

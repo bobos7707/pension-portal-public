@@ -382,3 +382,31 @@ export const clash = (S, data) => NAMES.filter(k => { const a = text(S[k] ?? SHA
 
 export const eok = x => `${(x / 1e8).toFixed(1)}억`;
 export const pct = (x, d = 1) => { if (x == null || x === "" || isNaN(x)) return "–"; const v = +(+x).toFixed(d) || 0; return (v > 0 ? "+" : "") + v.toFixed(d) + "%"; };
+
+// [카리나 2027-01-01] 백테스트 최적 조합 찾기: 기준 포트 종목들의 비중을 5% 단위로 모두 탐색한다.
+// 앞 기간(전체의 70%)으로만 고르고 뒤 기간은 확인용으로 분리해 과최적화를 드러낸다.
+// 상위 50개 평균에 가장 가까운 조합을 대표로 써서 1등 하나의 우연을 줄인다. P는 ownPanel 또는 기본 패널.
+export function optimize(P, o = {}) {
+  const n = P.value.length, from = o.from || START, step = o.step || 5, units = Math.round(100 / step);
+  const risky = o.risky || (P.pick ? P.value.map((_, i) => P.pick.includes(i)) : ASSETS.map((_, i) => i < 4));
+  const riskCap = (o.risk ?? 100) / 100, maxW = (o.max ?? 100) / 100, dropLim = o.drop == null ? -1 : o.drop / 100;
+  const i0 = Math.max(0, before(P.days, from)), ends = P.months.filter(i => i > i0); if (ends.at(-1) < P.days.length - 1) ends.push(P.days.length - 1);      // [카리나 2027-01-01] 마지막 달도 포함
+  if (ends.length < 24) return { tested: 0, picks: [], splitDay: null };
+  const cutM = Math.floor(ends.length * .7), seg = ends.map((e, i) => P.value.map(v => v[e] / v[i ? ends[i - 1] : i0] - .003 / 12));
+  const years = (new Date(P.days[ends[cutM - 1]]) - new Date(P.days[i0])) / YEAR;
+  const evalW = w => { let v = 1, top = 1, low = 0; for (let m = 0; m < cutM; m++) { let r = 0; for (let a = 0; a < n; a++) if (w[a]) r += w[a] * seg[m][a]; v *= 1 + r; if (v > top) top = v; else low = Math.min(low, v / top - 1); } return { gain: v ** (1 / years) - 1, drop: low }; };
+  const all = [], w = new Array(n).fill(0);
+  (function gen(a, left) {
+    if (a === n - 1) { w[a] = left / units; if (w[a] <= maxW + 1e-9 && sum(w.map((x, i) => risky[i] ? x : 0)) <= riskCap + 1e-9) { const s = evalW(w); if (s.drop >= dropLim) all.push({ w: [...w], ...s }); } return; }
+    for (let u = 0; u <= Math.min(left, Math.floor(maxW * units + 1e-9)); u++) { w[a] = u / units; gen(a + 1, left - u); }
+  })(0, units);
+  const score = { gain: x => x.gain, ratio: x => x.gain / Math.max(.005, -x.drop), drop: x => x.drop + Math.min(0, x.gain) };
+  const picks = ["gain", "ratio", "drop"].map(kind => {
+    if (!all.length) return null;
+    const top = [...all].sort((a, b) => score[kind](b) - score[kind](a)).slice(0, 50);
+    const mean = w.map((_, a) => sum(top, x => x.w[a]) / top.length);
+    const rep = top.reduce((p, x) => { const d = sum(x.w.map((v, a) => (v - mean[a]) ** 2)); return d < p.d ? { x, d } : p; }, { x: top[0], d: 1e9 }).x;
+    return { kind, w: rep.w, front: { gain: rep.gain, drop: rep.drop }, best: top[0] };
+  }).filter(Boolean);
+  return { tested: all.length, picks, splitDay: P.days[ends[cutM - 1]], fromDay: P.days[i0], toDay: P.days[ends.at(-1)] };
+}
