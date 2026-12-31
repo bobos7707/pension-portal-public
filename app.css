@@ -94,3 +94,16 @@ body::after { content: "보보의 영역전개 · t.me/bobo3000s"; position: fix
 .sets .set.base-set{grid-column:1/-1;grid-template-columns:118px minmax(0,1fr);row-gap:6px}
 .sets .set.base-set>.dim{grid-column:2;max-width:72ch;line-height:1.55;font-size:13px}
 @media(max-width:860px){.sets .set.base-set{grid-template-columns:104px minmax(0,1fr)}}
+
+/* [카리나 2027-01-01] 카드 정렬: 같은 줄 카드 높이 균일, 하단 버튼 줄 바닥 정렬 (모든 페이지 공통) */
+.cards{align-items:stretch}
+.cards>*{display:flex;flex-direction:column;height:100%}
+.cards>*>.btns:last-child{margin-top:auto;padding-top:18px}
+.cards>*>.note.warn{margin-top:auto}
+.cards>*>.note.warn+.btns{margin-top:18px;padding-top:0}
+.flavors{align-items:stretch}
+.flavor{height:100%}
+.empty{align-items:stretch}
+.empty button{height:100%}
+.parts{grid-template-columns:60px minmax(0,1fr) auto}
+.parts>:first-child,.parts>:nth-child(3n+1){white-space:nowrap}
