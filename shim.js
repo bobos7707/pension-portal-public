@@ -2,7 +2,9 @@
 const real = fetch.bind(window), KEY = "연금포털공개_자료", files = new Map();
 const file = (n, fresh) => { if (fresh) files.delete(n); if (!files.has(n)) files.set(n, real("./data/" + n + ".json" + (fresh ? "?t=" + Date.now() : ""), fresh ? { cache: "no-store" } : undefined).then(r => { if (!r.ok) throw Error(n); return r.json(); }).catch(e => { files.delete(n); throw e; })); return files.get(n); };      // [카리나 2027-01-01] 업데이트 버튼은 최신 스냅샷을 다시 불러온다
 const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
-const mine = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
+// [카리나 2027-01-01] 사용자 지시로 실제 포트 비중만 bobos포트 기본 저장 조합으로 공개 (금액·총액 없음)
+const BOBOS = { "saved/bobosport": { name: "bobos포트", at: "2027-01-01", from: "bobos 실제 포트 비중", first: [{c:"395270",w:26.5},{c:"0162Z0",w:24.8},{c:"442580",w:20.9},{c:"0181B0",w:11.6},{c:"426030",w:4.1},{c:"0225V0",w:4.0}], parts: [{c:"395270",w:26.5},{c:"0162Z0",w:24.8},{c:"442580",w:20.9},{c:"0181B0",w:11.6},{c:"426030",w:4.1},{c:"0225V0",w:4.0}] } };
+const mine = () => { try { const m = JSON.parse(localStorage.getItem(KEY)) || {}; return { ...BOBOS, ...m }; } catch { return { ...BOBOS }; } };
 const today = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
 window.fetch = async (u, how = {}) => {
   const url = new URL(u, location.href), path = url.pathname, fresh = url.searchParams.get("force") === "1"; if (fresh) files.clear();
